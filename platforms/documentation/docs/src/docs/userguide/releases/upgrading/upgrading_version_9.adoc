@@ -224,6 +224,21 @@ The same applies to a file added by a <<component_metadata_rules.adoc#component-
 Previously, such a URL could designate any path on the host of the repository, or any local file for a `file:` repository.
 Gradle always publishes the name of the file as its `url`, so metadata published by Gradle is not affected.
 
+[[test_event_reporter_close_throws_overload_removed]]
+==== Incubating `createTestEventReporter` overload with `closeThrowsOnTestFailures` removed
+
+The incubating link:{javadocPath}/org/gradle/api/tasks/testing/TestEventReporterFactory.html[`TestEventReporterFactory`] method `createTestEventReporter(String, Directory, Directory, boolean)` was removed.
+Options for a reporter are now configured with a link:{javadocPath}/org/gradle/api/tasks/testing/TestEventReporterSpec.html[`TestEventReporterSpec`] instead:
+
+[source,java]
+----
+// Before
+getTestEventReporterFactory().createTestEventReporter("root", resultsDir, reportDir, false);
+
+// After
+getTestEventReporterFactory().createTestEventReporter("root", resultsDir, reportDir, spec -> spec.getCloseThrowsOnTestFailures().set(false));
+----
+
 [[changes_9.9.0]]
 == Upgrading from 9.8.0 and earlier
 
