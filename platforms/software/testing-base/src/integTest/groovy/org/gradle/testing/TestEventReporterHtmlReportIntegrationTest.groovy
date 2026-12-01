@@ -21,6 +21,7 @@ import org.gradle.api.internal.tasks.testing.report.AggregateTestReportFixture
 import org.gradle.api.internal.tasks.testing.report.VerifiesGenericTestReportResults
 import org.gradle.api.tasks.testing.TestResult
 import org.gradle.integtests.fixtures.AbstractIntegrationSpec
+import org.gradle.integtests.fixtures.GroovyBuildScriptLanguage
 import org.gradle.internal.logging.ConsoleRenderer
 import org.gradle.util.internal.GUtil
 
@@ -609,6 +610,579 @@ class TestEventReporterHtmlReportIntegrationTest extends AbstractIntegrationSpec
                 Long.parseLong(cell.attr("data-sort-value"))
             }
         }
+    }
+
+    def "HTML report contains custom entries from contributors"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class CustomContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.html { htmlOut ->
+                        htmlOut.append("<p class='name'>").append(context.testDescriptor.displayName).append("</p>")
+                        htmlOut.append("<p class='composite'>").append(String.valueOf(context.testDescriptor.composite)).append("</p>")
+                        htmlOut.append("<p class='result'>").append(context.resultType.name()).append("</p>")
+                        htmlOut.append("<p class='unclosed'>unclosed")
+                    }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Custom", CustomContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        def results = resultsFor("tests/custom")
+
+        results.getAllTabNames("suite/withOutput.html").contains("Custom")
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template[shadowrootmode=open] > p.name") {
+            assert it*.text() == ["withOutput"]
+        }
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template > p.composite") {
+            assert it*.text() == ["false"]
+        }
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template > p.result") {
+            assert it*.text() == ["SUCCESS"]
+        }
+        // The unclosed element is closed by the end of the shadow root template, so it shouldn't affect the rest of the page
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template > p.unclosed") {
+            assert it*.text() == ["unclosed"]
+        }
+        results.assertHtml("suite/withOutput.html", "pre") {
+            assert it.every { pre -> pre.parents().every { !it.hasClass("unclosed") } }
+        }
+
+        results.assertHtml("suite/failing.html", ".custom-entry > template > p.result") {
+            assert it*.text() == ["FAILURE"]
+        }
+
+        // Containers get entries too
+        results.assertHtml("suite/index.html", ".custom-entry > template > p.name") {
+            assert it*.text() == ["suite"]
+        }
+        results.assertHtml("suite/index.html", ".custom-entry > template > p.composite") {
+            assert it*.text() == ["true"]
+        }
+    }
+
+    def "HTML report contains entry when contributor writes blank HTML"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class EmptyContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.html { htmlOut -> }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Empty", EmptyContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        def results = resultsFor("tests/custom")
+        results.getAllTabNames("suite/withOutput.html").contains("Empty")
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template") {
+            assert it.every { it.childNodes().isEmpty() }
+        }
+    }
+
+    def "HTML report does not contain entry when contributor returns empty content"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class LeafOnlyContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    if (context.testDescriptor.composite) {
+                        return TestReportEntryContribution.empty()
+                    }
+                    TestReportEntryContribution.html { htmlOut -> htmlOut.append("<p class='leaf'>leaf</p>") }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Leaf only", LeafOnlyContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        def results = resultsFor("tests/custom")
+        !results.getAllTabNames("suite/index.html").contains("Leaf only")
+        results.getAllTabNames("suite/withOutput.html").contains("Leaf only")
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template > p.leaf") {
+            assert it*.text() == ["leaf"]
+        }
+    }
+
+    def "HTML report contains page for test without other details when contributor contributes to it"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class EveryTestContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.html { htmlOut -> htmlOut.append("<p class='every'>every</p>") }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Every", EveryTestContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        def results = resultsFor("tests/custom")
+        results.assertHtml("suite/withoutOutput.html", ".custom-entry > template > p.every") {
+            assert it*.text() == ["every"]
+        }
+        results.assertHtml("suite/index.html", "a[href='withoutOutput.html']") {
+            assert it*.text() == ["withoutOutput"]
+        }
+    }
+
+    def "HTML report does not contain page for test without other details when contributor returns empty content for it"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class OtherTestsContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    if (context.testDescriptor.name == "withoutOutput") {
+                        return TestReportEntryContribution.empty()
+                    }
+                    TestReportEntryContribution.html { htmlOut -> htmlOut.append("<p class='other'>other</p>") }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Other", OtherTestsContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        def results = resultsFor("tests/custom")
+        !file("build/reports/tests/custom/suite/withoutOutput.html").exists()
+        results.assertHtml("suite/index.html", ".test-results td:first-child") {
+            def cells = it.findAll { it.text() == "withoutOutput" }
+            assert !cells.isEmpty()
+            assert cells.every { it.select("a").isEmpty() }
+        }
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template > p.other") {
+            assert it*.text() == ["other"]
+        }
+    }
+
+    def "HTML report contains large custom entries with text and comments between elements"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class LargeContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.html { htmlOut ->
+                        htmlOut.append("before")
+                        for (int i = 0; i < 10000; i++) {
+                            htmlOut.append("<!-- comment --><p class='line'>line ").append(String.valueOf(i)).append("</p>")
+                            htmlOut.append('|')
+                        }
+                        htmlOut.append("after")
+                    }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Large", LargeContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        def results = resultsFor("tests/custom")
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template > p.line") {
+            assert it.size() == 10000
+            assert it.first().text() == "line 0"
+            assert it.last().text() == "line 9999"
+        }
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template") {
+            def entry = it.first()
+            assert entry.ownText() == "before" + ("|" * 10000) + "after"
+            assert entry.html().contains("<!-- comment -->")
+        }
+    }
+
+    def "build fails when contributor fails #scenario"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class BoomContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    ${contributionFor}
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Boom", BoomContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        failure.assertHasCause("Could not render custom test report entry 'Boom' with BoomContributor.")
+        failure.assertHasCause("boom!")
+        failure.assertHasResolution(documentationRegistry.getDocumentationRecommendationFor(
+            "information on custom test report entries",
+            "test_reporting_api",
+            "sec:custom_test_report_entries"
+        ))
+
+        where:
+        scenario                       | contributionFor
+        "creating contribution"        | 'throw new RuntimeException("boom!")'
+        "writing HTML of contribution" | 'TestReportEntryContribution.html { htmlOut -> htmlOut.append("<p>partial"); throw new RuntimeException("boom!") }'
+    }
+
+    def "aggregate test report contains execution when generating its report fails"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class BoomContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    throw new RuntimeException("boom!")
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Boom", BoomContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        AggregateTestReportFixture.of(testDirectory).rows == [new AggregateTestReportFixture.Row("custom", null, "failed", 3, 2, 1, 0)]
+    }
+
+    def "build fails when contributor returns null"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class NullContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    null
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Null", NullContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        failure.assertHasCause("Could not render custom test report entry 'Null' with NullContributor.")
+        failure.assertHasCause("Unsupported contribution: null. Contributions must be created with the static factory methods of org.gradle.api.tasks.testing.TestReportEntryContribution.")
+    }
+
+    def "build fails when contributor writes #tag"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class TemplateContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.html { htmlOut ->
+                        ${appends.collect { "htmlOut.append('${it}')" }.join("\n")}
+                    }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Template", TemplateContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        failure.assertHasCause("Could not render custom test report entry 'Template' with TemplateContributor.")
+        failure.assertHasCause("The HTML of a custom test report entry must not contain <template> tags, as they could break out of the entry. Found '${found}'.")
+        failure.assertHasResolution("Remove the <template> tags from the HTML of the entry.")
+        failure.assertHasResolution("Escape the <template> tags as &lt;template&gt; to show them as text.")
+
+        where:
+        tag                                       | appends                            | found
+        "a template start tag"                    | ["<template>"]                     | "<template"
+        "a template end tag"                      | ["<p></p></template>"]             | "</template"
+        "an upper case template end tag"          | ["</TEMPLATE >"]                   | "</TEMPLATE"
+        "a template end tag split across appends" | ["<p></tem", "plate", ">"]         | "</template"
+        "a template start tag with an attribute"  | ["<template shadowrootmode=open>"] | "<template"
+    }
+
+    def "build fails when contributor leaves #comment"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class CommentContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.html { htmlOut ->
+                        ${appends.collect { "htmlOut.append('${it}')" }.join("\n")}
+                    }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Comment", CommentContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        failure.assertHasCause("Could not render custom test report entry 'Comment' with CommentContributor.")
+        failure.assertHasCause("The HTML of a custom test report entry must not end inside a comment, as it would hide the end of the entry. The unclosed comment starts with '${commentStart}'.")
+        failure.assertHasResolution("Close the comment with -->.")
+        failure.assertHasResolution("Escape the start of the comment as &lt;!-- to show it as text.")
+
+        where:
+        comment                                                   | appends                                  | commentStart
+        "an unclosed comment"                                     | ["<p>a</p><!-- unclosed"]                | "<!-- unclosed"
+        "an unclosed comment after a closed one"                  | ["<!-- closed --><p>a</p><!-- unclosed"] | "<!-- unclosed"
+        "an unclosed comment with its start split across appends" | ["<!", "-", "- unclosed"]                | "<!-- unclosed"
+        "an unclosed comment containing ->"                       | ["<!-- a -> b"]                          | "<!-- a -> b"
+        "an unclosed comment ending in !>"                        | ["<!--!>"]                               | "<!--!>"
+    }
+
+    def "contributor can write closed comments"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class CommentContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.html { htmlOut ->
+                        htmlOut.append("<!-- normal --><!--><!---><!-- bang --!><!-- split -")
+                        htmlOut.append("->")
+                        htmlOut.append("<p class='after'>after</p>")
+                    }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Comment", CommentContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        def results = resultsFor("tests/custom")
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template > p.after") {
+            assert it*.text() == ["after"]
+        }
+    }
+
+    def "contributor can write custom elements starting with template"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class TemplateLikeContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.html { htmlOut -> htmlOut.append("<template-like>ok</template-like>") }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Template like", TemplateLikeContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        def results = resultsFor("tests/custom")
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template > template-like") {
+            assert it*.text() == ["ok"]
+        }
+    }
+
+    def "contributor cannot use #description"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class NamedContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.empty()
+                }
+            }
+        """, "spec.htmlReportEntryContributor('${entryName}', NamedContributor)")
+
+        when:
+        fails("custom")
+
+        then:
+        failure.assertHasCause(expectedMessage)
+
+        where:
+        description                              | entryName         | expectedMessage
+        "an empty entry name"                    | ""                | "Entry name of test report entry contributor NamedContributor must not be blank."
+        "a blank entry name"                     | "   "             | "Entry name of test report entry contributor NamedContributor must not be blank."
+        "an entry name with leading whitespace"  | " Custom"         | "Entry name ' Custom' of test report entry contributor NamedContributor must not have leading or trailing whitespace."
+        "an entry name with trailing whitespace" | "Custom "         | "Entry name 'Custom ' of test report entry contributor NamedContributor must not have leading or trailing whitespace."
+        "a reserved single-word entry name"      | "summary"         | "Entry name 'summary' of test report entry contributor NamedContributor is reserved for a built-in entry of the test report."
+        "a reserved multi-word entry name"       | "standard output" | "Entry name 'standard output' of test report entry contributor NamedContributor is reserved for a built-in entry of the test report."
+    }
+
+    def "contributors cannot use the same entry name"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class FirstContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.empty()
+                }
+            }
+
+            abstract class SecondContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.empty()
+                }
+            }
+        """, """
+            spec.htmlReportEntryContributor("Custom", FirstContributor)
+            spec.htmlReportEntryContributor("Custom", SecondContributor)
+        """)
+
+        when:
+        fails("custom")
+
+        then:
+        failure.assertHasCause("Entry name 'Custom' of test report entry contributor SecondContributor is already used by test report entry contributor FirstContributor.")
+    }
+
+    def "contributor receives its parameters"() {
+        given:
+        buildFile << contributorTask("""
+            interface GreetingParameters extends TestReportEntryContributorParameters {
+                Property<String> getGreeting()
+            }
+
+            abstract class GreetingContributor implements TestReportEntryContributor<GreetingParameters> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    def greeting = parameters.greeting.get()
+                    TestReportEntryContribution.html { htmlOut ->
+                        htmlOut.append("<p class='greeting'>").append(greeting).append("</p>")
+                    }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Greeting", GreetingContributor) { it.greeting.set("hello") }')
+
+        when:
+        fails("custom")
+
+        then:
+        def results = resultsFor("tests/custom")
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template > p.greeting") {
+            assert it*.text() == ["hello"]
+        }
+    }
+
+    def "contributor is created for each test run"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class CountingContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                private int calls = 0
+
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    calls++
+                    def count = calls
+                    TestReportEntryContribution.html { htmlOut ->
+                        htmlOut.append("<p class='calls'>").append(String.valueOf(count)).append("</p>")
+                    }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Counting", CountingContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        def results = resultsFor("tests/custom")
+        ["suite/index.html", "suite/withOutput.html", "suite/failing.html"].each { page ->
+            results.assertHtml(page, ".custom-entry > template > p.calls") {
+                assert it*.text() == ["1"]
+            }
+        }
+    }
+
+    def "contributor can inject services"() {
+        given:
+        buildFile << contributorTask("""
+            abstract class InjectingContributor implements TestReportEntryContributor<TestReportEntryContributorParameters.None> {
+                @Inject
+                abstract ProviderFactory getProviders()
+
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    def value = providers.provider { "injected" }.get()
+                    TestReportEntryContribution.html { htmlOut ->
+                        htmlOut.append("<p class='injected'>").append(value).append("</p>")
+                    }
+                }
+            }
+        """, 'spec.htmlReportEntryContributor("Injecting", InjectingContributor)')
+
+        when:
+        fails("custom")
+
+        then:
+        def results = resultsFor("tests/custom")
+        results.assertHtml("suite/withOutput.html", ".custom-entry > template > p.injected") {
+            assert it*.text() == ["injected"]
+        }
+    }
+
+    def "build fails registering contributor when #scenario"() {
+        given:
+        buildFile << contributorTask("""
+            interface ObjectParameters extends TestReportEntryContributorParameters {
+                Property<Object> getValue()
+            }
+
+            abstract class RawContributor implements TestReportEntryContributor {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.empty()
+                }
+            }
+
+            abstract class ObjectContributor implements TestReportEntryContributor<ObjectParameters> {
+                TestReportEntryContribution contributionFor(TestReportEntryContext context) {
+                    TestReportEntryContribution.empty()
+                }
+            }
+        """, registration)
+
+        when:
+        fails("custom")
+
+        then:
+        failure.assertHasCause("Could not register test report entry contributor ${contributorType} for entry 'Broken'.")
+        failure.assertHasCause(cause)
+
+        where:
+        scenario                                  | contributorType     | registration                                                                                           | cause
+        "it does not declare its parameters type" | "RawContributor"    | 'spec.htmlReportEntryContributor("Broken", RawContributor)'                                            | "Could not create the parameters for RawContributor"
+        "its parameters cannot be isolated"       | "ObjectContributor" | 'spec.htmlReportEntryContributor("Broken", ObjectContributor) { it.value.set(new Object()) }'          | "Could not isolate value"
+        "its parameter action fails"              | "ObjectContributor" | 'spec.htmlReportEntryContributor("Broken", ObjectContributor) { throw new RuntimeException("boom!") }' | "boom!"
+    }
+
+    /**
+     * A task named "custom" that reports a suite with a passing test with output and a failing test, using the given contributor registrations.
+     */
+    def contributorTask(@GroovyBuildScriptLanguage String contributorClasses, @GroovyBuildScriptLanguage String contributorRegistrations) {
+        """
+            // Nested types of default imports don't resolve in class declarations without an explicit import
+            import org.gradle.api.tasks.testing.TestReportEntryContributorParameters
+
+            ${contributorClasses}
+
+            abstract class ContributorCustomTestTask extends DefaultTask {
+                @Inject
+                abstract TestEventReporterFactory getTestEventReporterFactory()
+
+                @Inject
+                abstract ProjectLayout getLayout()
+
+                @TaskAction
+                void runTests() {
+                    try (def reporter = testEventReporterFactory.createTestEventReporter(
+                        "custom",
+                        getLayout().getBuildDirectory().dir("test-results/custom").get(),
+                        getLayout().getBuildDirectory().dir("reports/tests/custom").get()
+                    ) { spec ->
+                        ${contributorRegistrations}
+                    }) {
+                       reporter.started(Instant.now())
+                       try (def mySuite = reporter.reportTestGroup("suite")) {
+                            mySuite.started(Instant.now())
+                            try (def myTest = mySuite.reportTest("withOutput", "withOutput")) {
+                                 myTest.started(Instant.now())
+                                 myTest.output(Instant.now(), org.gradle.api.tasks.testing.TestOutputEvent.Destination.StdOut, "out 1")
+                                 myTest.output(Instant.now(), org.gradle.api.tasks.testing.TestOutputEvent.Destination.StdErr, "err 1")
+                                 myTest.output(Instant.now(), org.gradle.api.tasks.testing.TestOutputEvent.Destination.StdOut, "out 2")
+                                 myTest.succeeded(Instant.now())
+                            }
+                            try (def myTest = mySuite.reportTest("withoutOutput", "withoutOutput")) {
+                                 myTest.started(Instant.now())
+                                 myTest.succeeded(Instant.now())
+                            }
+                            try (def myTest = mySuite.reportTest("failing", "failing")) {
+                                 myTest.started(Instant.now())
+                                 myTest.failed(Instant.now(), "failure message")
+                            }
+                            mySuite.failed(Instant.now())
+                       }
+                       reporter.failed(Instant.now())
+                   }
+                }
+            }
+
+            tasks.register("custom", ContributorCustomTestTask)
+        """
     }
 
     def passingTask(String name, boolean print = false) {
