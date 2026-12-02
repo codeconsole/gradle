@@ -214,7 +214,10 @@ public class ResolutionFailureHandler {
     ) {
         ResolutionCandidateAssessor resolutionCandidateAssessor = new ResolutionCandidateAssessor(ImmutableAttributes.EMPTY, matcher);
         List<AssessedCandidate> assessedCandidates = resolutionCandidateAssessor.assessNodeMetadatas(incompatibleNodes);
-        IncompatibleMultipleNodesValidationFailure failure = new IncompatibleMultipleNodesValidationFailure(selectedComponent, incompatibleNodes, assessedCandidates);
+        Set<String> incompatibleNodeNames = incompatibleNodes.stream()
+            .map(VariantGraphResolveMetadata::getName)
+            .collect(ImmutableSet.toImmutableSet());
+        IncompatibleMultipleNodesValidationFailure failure = new IncompatibleMultipleNodesValidationFailure(selectedComponent.getId(), incompatibleNodeNames, assessedCandidates);
         return describeFailure(failure);
     }
     // endregion Graph Validation failures

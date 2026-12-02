@@ -18,9 +18,8 @@ package org.gradle.internal.component.resolution.failure.type;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import org.gradle.api.artifacts.component.ComponentIdentifier;
 import org.gradle.api.internal.catalog.problems.ResolutionFailureProblemId;
-import org.gradle.internal.component.model.ComponentGraphResolveMetadata;
-import org.gradle.internal.component.model.VariantGraphResolveMetadata;
 import org.gradle.internal.component.resolution.failure.ResolutionCandidateAssessor.AssessedCandidate;
 import org.gradle.internal.component.resolution.failure.interfaces.GraphNodesValidationFailure;
 
@@ -32,30 +31,30 @@ import java.util.Set;
  * are selected during a request.
  */
 public final class IncompatibleMultipleNodesValidationFailure extends AbstractResolutionFailure implements GraphNodesValidationFailure {
-    private final ComponentGraphResolveMetadata selectedComponent;
-    private final Set<VariantGraphResolveMetadata> incompatibleNodes;
+    private final ComponentIdentifier selectedComponentId;
+    private final ImmutableSet<String> incompatibleNodeNames;
     private final ImmutableList<AssessedCandidate> assessedCandidates;
 
-    public IncompatibleMultipleNodesValidationFailure(ComponentGraphResolveMetadata selectedComponent, Set<VariantGraphResolveMetadata> incompatibleNodes, List<AssessedCandidate> assessedCandidates) {
+    public IncompatibleMultipleNodesValidationFailure(ComponentIdentifier selectedComponentId, Set<String> incompatibleNodeNames, List<AssessedCandidate> assessedCandidates) {
         super(ResolutionFailureProblemId.INCOMPATIBLE_MULTIPLE_NODES);
-        this.selectedComponent = selectedComponent;
-        this.incompatibleNodes = ImmutableSet.copyOf(incompatibleNodes);
+        this.selectedComponentId = selectedComponentId;
+        this.incompatibleNodeNames = ImmutableSet.copyOf(incompatibleNodeNames);
         this.assessedCandidates = ImmutableList.copyOf(assessedCandidates);
     }
 
     @Override
     public String describeRequestTarget() {
-        return selectedComponent.getId().getDisplayName();
+        return selectedComponentId.getDisplayName();
     }
 
     @Override
-    public ComponentGraphResolveMetadata getFailingComponent() {
-        return selectedComponent;
+    public ComponentIdentifier getFailingComponentId() {
+        return selectedComponentId;
     }
 
     @Override
-    public Set<VariantGraphResolveMetadata> getFailingNodes() {
-        return incompatibleNodes;
+    public Set<String> getFailingNodeNames() {
+        return incompatibleNodeNames;
     }
 
     public ImmutableList<AssessedCandidate> getAssessedCandidates() {
