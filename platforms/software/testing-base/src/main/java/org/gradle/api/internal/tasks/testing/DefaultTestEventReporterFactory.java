@@ -26,6 +26,7 @@ import org.gradle.api.internal.tasks.testing.report.generic.GenericHtmlTestRepor
 import org.gradle.api.internal.tasks.testing.report.generic.GenericPageRenderer;
 import org.gradle.api.internal.tasks.testing.results.TestExecutionResultsListener;
 import org.gradle.api.internal.tasks.testing.results.TestListenerInternal;
+import org.gradle.api.internal.tasks.testing.results.serializable.SerializableTestResult;
 import org.gradle.api.internal.tasks.testing.results.serializable.SerializableTestResultStore;
 import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.tasks.testing.GroupTestEventReporter;
@@ -75,6 +76,7 @@ public final class DefaultTestEventReporterFactory implements TestEventReporterF
     private final IsolatableFactory isolatableFactory;
     private final ServiceRegistry services;
     private final Instantiator parametersInstantiator;
+    private final SerializableTestResult.Codec resultCodec;
 
     @Inject
     public DefaultTestEventReporterFactory(
@@ -84,7 +86,8 @@ public final class DefaultTestEventReporterFactory implements TestEventReporterF
         ObjectFactory objectFactory,
         InstantiatorFactory instantiatorFactory,
         IsolatableFactory isolatableFactory,
-        ServiceRegistry services
+        ServiceRegistry services,
+        SerializableTestResult.Codec resultCodec
     ) {
         this.listenerManager = listenerManager;
         this.textOutputFactory = textOutputFactory;
@@ -94,6 +97,7 @@ public final class DefaultTestEventReporterFactory implements TestEventReporterF
         this.isolatableFactory = isolatableFactory;
         this.services = services;
         this.parametersInstantiator = instantiatorFactory.decorateScheme().withServices(services).instantiator();
+        this.resultCodec = resultCodec;
     }
 
     @Override
@@ -117,7 +121,8 @@ public final class DefaultTestEventReporterFactory implements TestEventReporterF
         // Emits progress logger events
         testListenerInternalBroadcaster.add(new TestEventProgressListener(progressLoggerFactory));
 
-        GenericHtmlTestReportGenerator reportGenerator = objectFactory.newInstance(
+        // The object factory only injects global services, and the generator needs build services
+        GenericHtmlTestReportGenerator reportGenerator = instantiatorFactory.inject(services).newInstance(
             GenericHtmlTestReportGenerator.class,
             htmlReportDirectory.getAsFile().toPath(),
             customEntries
@@ -230,7 +235,7 @@ public final class DefaultTestEventReporterFactory implements TestEventReporterF
         Path binaryResultsDir = binaryResultsDirectory.getAsFile().toPath();
         SerializableTestResultStore.Writer resultsSerializingListener;
         try {
-            resultsSerializingListener = new SerializableTestResultStore(binaryResultsDir).openWriter(diskSkipLevels);
+            resultsSerializingListener = new SerializableTestResultStore(binaryResultsDir, resultCodec).openWriter(diskSkipLevels);
         } catch (IOException e) {
             throw UncheckedException.throwAsUncheckedException(e);
         }

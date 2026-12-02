@@ -80,6 +80,7 @@ public abstract class GenericHtmlTestReportGenerator implements TestReportGenera
     private final BuildOperationExecutor buildOperationExecutor;
     private final Deleter deleter;
     private final FileCollectionFactory fileCollectionFactory;
+    private final SerializableTestResult.Codec resultCodec;
     private final Path reportsDirectory;
     private final List<CustomEntry> customEntries;
 
@@ -89,6 +90,7 @@ public abstract class GenericHtmlTestReportGenerator implements TestReportGenera
         BuildOperationExecutor buildOperationExecutor,
         Deleter deleter,
         FileCollectionFactory fileCollectionFactory,
+        SerializableTestResult.Codec resultCodec,
         Path reportsDirectory,
         List<CustomEntry> customEntries
     ) {
@@ -96,6 +98,7 @@ public abstract class GenericHtmlTestReportGenerator implements TestReportGenera
         this.buildOperationExecutor = buildOperationExecutor;
         this.deleter = deleter;
         this.fileCollectionFactory = fileCollectionFactory;
+        this.resultCodec = resultCodec;
         this.reportsDirectory = reportsDirectory;
         this.customEntries = customEntries;
     }
@@ -104,7 +107,7 @@ public abstract class GenericHtmlTestReportGenerator implements TestReportGenera
     public GeneratedTestReport generate(List<Path> resultsDirectories) {
         List<SerializableTestResultStore> stores = resultsDirectories.stream()
             .distinct()
-            .map(SerializableTestResultStore::new)
+            .map(resultsDir -> new SerializableTestResultStore(resultsDir, resultCodec))
             .filter(SerializableTestResultStore::hasResults)
             .collect(Collectors.toList());
 
