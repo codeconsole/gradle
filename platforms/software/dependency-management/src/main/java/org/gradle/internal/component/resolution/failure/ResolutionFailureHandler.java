@@ -52,8 +52,10 @@ import org.gradle.internal.component.resolution.failure.transform.TransformedVar
 import org.gradle.internal.component.resolution.failure.type.AmbiguousArtifactTransformsFailure;
 import org.gradle.internal.component.resolution.failure.type.AmbiguousArtifactsFailure;
 import org.gradle.internal.component.resolution.failure.type.AmbiguousVariantsFailure;
+import org.gradle.internal.component.resolution.failure.type.ChangingVersionsDisallowedFailure;
 import org.gradle.internal.component.resolution.failure.type.ConfigurationDoesNotExistFailure;
 import org.gradle.internal.component.resolution.failure.type.ConfigurationNotCompatibleFailure;
+import org.gradle.internal.component.resolution.failure.type.DynamicVersionsDisallowedFailure;
 import org.gradle.internal.component.resolution.failure.type.IncompatibleMultipleNodesValidationFailure;
 import org.gradle.internal.component.resolution.failure.type.ModuleRejectedFailure;
 import org.gradle.internal.component.resolution.failure.type.NoCompatibleArtifactFailure;
@@ -214,11 +216,38 @@ public class ResolutionFailureHandler {
     ) {
         ResolutionCandidateAssessor resolutionCandidateAssessor = new ResolutionCandidateAssessor(ImmutableAttributes.EMPTY, matcher);
         List<AssessedCandidate> assessedCandidates = resolutionCandidateAssessor.assessNodeMetadatas(incompatibleNodes);
-        Set<String> incompatibleNodeNames = incompatibleNodes.stream()
+        IncompatibleMultipleNodesValidationFailure failure = new IncompatibleMultipleNodesValidationFailure(selectedComponent.getId(), nodeNames(incompatibleNodes), assessedCandidates);
+        return describeFailure(failure);
+    }
+
+    public AbstractResolutionFailureException dynamicVersionsDisallowedFailure(
+        ComponentGraphResolveMetadata selectedComponent,
+        Set<VariantGraphResolveMetadata> failingNodes,
+        List<String> dynamicSelectors,
+        List<String> neverAllowedSelectors,
+        boolean neverAllowedVersionDeclaredInBuild,
+        List<DynamicVersionsDisallowedFailure.TransitiveSelector> transitiveNeverAllowedSelectors,
+        boolean selectedVersionAcceptedByStaticVersion
+    ) {
+        DynamicVersionsDisallowedFailure failure = new DynamicVersionsDisallowedFailure(
+            selectedComponent.getId(), selectedComponent.getModuleVersionId(), nodeNames(failingNodes),
+            dynamicSelectors, neverAllowedSelectors, neverAllowedVersionDeclaredInBuild, transitiveNeverAllowedSelectors, selectedVersionAcceptedByStaticVersion
+        );
+        return describeFailure(failure);
+    }
+
+    public AbstractResolutionFailureException changingVersionsDisallowedFailure(
+        ComponentGraphResolveMetadata selectedComponent,
+        Set<VariantGraphResolveMetadata> failingNodes
+    ) {
+        ChangingVersionsDisallowedFailure failure = new ChangingVersionsDisallowedFailure(selectedComponent.getId(), selectedComponent.getModuleVersionId(), nodeNames(failingNodes), selectedComponent.isChanging());
+        return describeFailure(failure);
+    }
+
+    private static Set<String> nodeNames(Set<VariantGraphResolveMetadata> nodes) {
+        return nodes.stream()
             .map(VariantGraphResolveMetadata::getName)
             .collect(ImmutableSet.toImmutableSet());
-        IncompatibleMultipleNodesValidationFailure failure = new IncompatibleMultipleNodesValidationFailure(selectedComponent.getId(), incompatibleNodeNames, assessedCandidates);
-        return describeFailure(failure);
     }
     // endregion Graph Validation failures
 

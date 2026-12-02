@@ -263,6 +263,8 @@ class KnownProblemIds {
         'Dependencies:Artifact Resolution:Unknown artifact selection failure': ['Unknown artifact selection failure'],
 
         'Dependencies:Graph Resolution:Incompatible nodes of a single component were selected': ['Incompatible nodes of a single component were selected'],
+        'Dependencies:Graph Resolution:Resolution strategy disallows dynamic versions': ['Resolution strategy disallows dynamic versions'],
+        'Dependencies:Graph Resolution:Resolution strategy disallows changing versions': ['Resolution strategy disallows changing versions'],
 
         'Dependencies:Graph Resolution:Unknown resolution failure': ['Unknown resolution failure'],
 
