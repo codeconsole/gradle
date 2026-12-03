@@ -29,7 +29,6 @@ public class DefaultImmutableProjectDescriptor implements ImmutableProjectDescri
     private final ProjectIdentity identity;
     private final File projectDir;
     private final Supplier<File> buildFile;
-    private final boolean explicitBuildFileName;
     private final @Nullable ProjectIdentity parent;
     private final List<ProjectIdentity> children;
 
@@ -37,14 +36,12 @@ public class DefaultImmutableProjectDescriptor implements ImmutableProjectDescri
         ProjectIdentity identity,
         File projectDir,
         Supplier<File> buildFile,
-        boolean explicitBuildFileName,
         @Nullable ProjectIdentity parent,
         List<ProjectIdentity> children
     ) {
         this.identity = identity;
         this.projectDir = projectDir;
         this.buildFile = buildFile;
-        this.explicitBuildFileName = explicitBuildFileName;
         this.parent = parent;
         this.children = ImmutableList.copyOf(children);
     }
@@ -62,11 +59,6 @@ public class DefaultImmutableProjectDescriptor implements ImmutableProjectDescri
     @Override
     public File getBuildFile() {
         return buildFile.get();
-    }
-
-    @Override
-    public boolean isExplicitBuildFileName() {
-        return explicitBuildFileName;
     }
 
     @Override

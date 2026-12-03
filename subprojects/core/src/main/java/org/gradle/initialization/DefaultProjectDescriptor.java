@@ -180,11 +180,6 @@ public class DefaultProjectDescriptor implements ProjectDescriptorInternal {
     }
 
     @Override
-    public boolean isExplicitBuildFileName() {
-        return buildFileName != null;
-    }
-
-    @Override
     public File getBuildFile() {
         return FileUtils.normalize(buildFile());
     }
