@@ -15,16 +15,43 @@
  */
 package org.gradle.initialization;
 
+import org.gradle.internal.scripts.ScriptResolutionResult;
+import org.jspecify.annotations.Nullable;
+
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class CompositeInitScriptFinder implements InitScriptFinder {
     private final List<InitScriptFinder> finders;
 
     public CompositeInitScriptFinder(InitScriptFinder...finders) {
         this.finders = Arrays.asList(finders);
+    }
+
+    /**
+     * Returns the given init scripts, followed by the init scripts in the Gradle User Home and in the Gradle distribution.
+     *
+     * @param userInitScriptResolutionConsumer receives the resolution of the {@code init} script in the Gradle User Home
+     */
+    public static List<File> findAllInitScripts(
+        List<File> initScripts,
+        File gradleUserHomeDir,
+        @Nullable File gradleHomeDir,
+        Consumer<ScriptResolutionResult> userInitScriptResolutionConsumer
+    ) {
+        CompositeInitScriptFinder initScriptFinder = new CompositeInitScriptFinder(
+            new UserHomeInitScriptFinder(gradleUserHomeDir, userInitScriptResolutionConsumer),
+            new DistributionInitScriptFinder(gradleHomeDir)
+        );
+
+        List<File> scripts = new ArrayList<>(initScripts);
+        initScriptFinder.findScripts(scripts);
+        return Collections.unmodifiableList(scripts);
     }
 
     @Override
