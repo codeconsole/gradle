@@ -19,7 +19,7 @@ import org.gradle.api.internal.project.ProjectInternal;
 import org.gradle.configuration.ScriptPlugin;
 import org.gradle.configuration.ScriptPluginFactory;
 import org.gradle.groovy.scripts.ScriptSource;
-import org.gradle.initialization.KotlinScriptPrecedenceDeprecation;
+import org.gradle.initialization.scripts.KotlinScriptPrecedenceDeprecation;
 import org.gradle.internal.initialization.BuildLogicFiles;
 import org.gradle.internal.time.Time;
 import org.gradle.internal.time.Timer;

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package org.gradle.initialization;
+package org.gradle.initialization.scripts;
 
 import org.gradle.internal.deprecation.DeprecationLogger;
 import org.gradle.internal.scripts.ScriptResolutionResult;
